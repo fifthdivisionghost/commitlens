@@ -8,7 +8,7 @@
 - **Knowledge silos**: busy files that are mostly written by one person.
 - **Bus factor**: how many people could leave before over half the codebase has nobody who knows it.
 
-It's a single command with no dependencies beyond Python 3.9+ and git, and it takes about two seconds on a repo with 50k commits.
+It's a single command with no dependencies beyond Python 3.10+ and git, and it takes about two seconds on a repo with 50k commits.
 
 ```
 $ commitlens --since "1 year ago"
