@@ -10,27 +10,7 @@
 
 It's a single command with no dependencies beyond Python 3.10+ and git, and it takes about two seconds on a repo with 50k commits.
 
-```
-$ commitlens --since "1 year ago"
-commitlens · acme-api
-1284 commits · 14 authors · 612 files · 2025-12-02 → 2026-12-11
-
-Bus factor: 2  (medium risk)
-  If Priya Nair, Tom Becker left, over half the files would have nobody who knows them.
-
-Hotspots  most frequently changed files
-  file                         commits       lines  authors  main author         last change
-  ───────────────────────────  ───────  ──────────  ───────  ──────────────────  ───────────
-  src/billing/invoice.py            94  +2210/-1385       7  Priya Nair (61%)    2d ago
-  src/api/routes.py                 81   +1630/-902       9  Tom Becker (38%)    5h ago
-  src/auth/session.py               57    +840/-511       3  Priya Nair (88%)    9d ago
-
-Knowledge silos  active files mostly written by one person
-  file                         commits  owner               last change
-  ───────────────────────────  ───────  ──────────────────  ───────────
-  src/auth/session.py               57  Priya Nair (88%)    9d ago
-  src/billing/tax.py                33  Priya Nair (93%)    1mo ago
-```
+![commitlens running on a demo repository](docs/demo.gif)
 
 ## Install
 
@@ -100,6 +80,14 @@ python -m unittest discover -s tests -v
 ```
 
 The tests build throwaway git repos, so they need `git` on your `PATH`.
+
+The demo GIF uses a fictional repo, built by a script, so it can be rebuilt (rendering needs Pillow):
+
+```bash
+python scripts/demo_repo.py /tmp/acme-api
+(cd /tmp/acme-api && commitlens --since "1 year ago" -n 5 --color always) > /tmp/demo.ansi
+python scripts/render_gif.py /tmp/demo.ansi 'commitlens --since "1 year ago" -n 5' docs/demo.gif
+```
 
 ## License
 
