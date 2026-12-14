@@ -236,10 +236,25 @@ class RepoTest(unittest.TestCase):
         self.assertNotIn("<script", html)
         self.assertNotIn("\u2014", html)  # no em dashes
         self.assertIn('class="figure">1<', html)
-        self.assertIn("1 of 1 file would have nobody", html)
-        for anchor in ("hotspots", "silos", "contributors", "method"):
+        # One author: an expected bus factor of 1, no alarm colour, no silos table.
+        self.assertIn('<p class="risk">Single author</p>', html)
+        self.assertIn("All counted commits are by Ada &amp; Co", html)
+        self.assertNotIn("verdict at-risk", html)
+        self.assertNotIn("bar hot", html)
+        self.assertNotIn('id="silos"', html)
+        self.assertNotIn('href="#silos"', html)
+        for anchor in ("hotspots", "contributors", "method"):
             self.assertIn(f'href="#{anchor}"', html)
             self.assertIn(f'id="{anchor}"', html)
+
+    def test_html_multi_author_finding(self):
+        commit(self.repo, {"a.py": "1\n" * 10}, author="Ada", email="ada@example.com")
+        commit(self.repo, {"b.py": "1\n" * 10}, author="Bob", email="bob@example.com", when=1_700_000_010)
+        _, html = self.run_cli("--format", "html")
+        self.assertIn("files would have nobody", html)
+        self.assertIn('href="#silos"', html)
+        self.assertIn('id="silos"', html)
+        self.assertNotIn("Single author", html)
 
     def test_html_empty_repo(self):
         code, out = self.run_cli("--format", "html")
@@ -251,6 +266,30 @@ class RepoTest(unittest.TestCase):
         commit(self.repo, {"a.py": "1\n"})
         code, _ = self.run_cli("-o", str(Path(self.repo, "missing-dir", "r.html")))
         self.assertEqual(code, 2)
+
+    def test_single_author_text_and_plurals(self):
+        commit(self.repo, {"a.py": "1\n"}, author="Ada", email="ada@example.com")
+        _, out = self.run_cli()
+        self.assertIn("1 commit · 1 author · 1 file ·", out)
+        self.assertIn("Bus factor: 1  (single author)", out)
+        self.assertIn("All counted commits are by Ada", out)
+        self.assertNotIn("high risk", out)
+        self.assertNotIn("Knowledge silos", out)
+        _, md = self.run_cli("--format", "markdown")
+        self.assertIn("1 commit · 1 author · 1 file", md)
+        self.assertNotIn("### Knowledge silos", md)
+        _, js = self.run_cli("--format", "json")
+        self.assertTrue(json.loads(js)["bus_factor"]["single_author"])
+
+    def test_multi_author_plurals_and_silos_kept(self):
+        commit(self.repo, {"a.py": "1\n", "b.py": "1\n"}, author="Ada", email="ada@example.com")
+        commit(self.repo, {"b.py": "2\n"}, author="Bob", email="bob@example.com", when=1_700_000_010)
+        _, out = self.run_cli()
+        self.assertIn("2 commits · 2 authors · 2 files ·", out)
+        self.assertIn("Knowledge silos", out)
+        self.assertNotIn("single author", out)
+        _, js = self.run_cli("--format", "json")
+        self.assertFalse(json.loads(js)["bus_factor"]["single_author"])
 
     def test_fail_under_and_formats(self):
         commit(self.repo, {"a.py": "1\n"})

@@ -37,6 +37,20 @@ def _owner_cell(a: Analysis, f: FileStats) -> str:
     return f"{a.name(email)} ({share:.0%})" if email else "-"
 
 
+def count(n: int, word: str) -> str:
+    """'1 file', '2 files'."""
+    return f"{n:,} {word}" + ("" if n == 1 else "s")
+
+
+def summary(a: Analysis) -> str:
+    return f"{count(a.total_commits, 'commit')} · {count(len(a.authors), 'author')} · {count(len(a.files), 'file')}"
+
+
+def single_author_note(a: Analysis) -> str:
+    name = next(iter(a.authors.values())).name
+    return f"All counted commits are by {name}, so a bus factor of 1 is expected. It starts to matter once others contribute."
+
+
 def skipped_note(a: Analysis, max_names: int = 3) -> str:
     if not a.skipped_commits:
         return ""
@@ -103,15 +117,19 @@ def render_text(a: Analysis, repo_name: str, color: bool = False, now: Optional[
     span = f"{iso_date(a.first_commit)} → {iso_date(a.last_commit)}"
     out.append(s.bold(f"commitlens · {repo_name}"))
     out.append(
-        s.dim(f"{a.total_commits} commits · {len(a.authors)} authors · {len(a.files)} files · {span}")
+        s.dim(f"{summary(a)} · {span}")
     )
     if a.skipped_commits:
         out.append(s.dim(skipped_note(a)))
     out.append("")
 
-    factor_text = f"Bus factor: {a.bus_factor}  ({_risk(a.bus_factor)} risk)"
-    out.append(s.risk(a.bus_factor, factor_text))
-    if a.bus_factor_authors:
+    if a.single_author:
+        out.append(s.bold(f"Bus factor: {a.bus_factor}  (single author)"))
+        out.append(f"  {single_author_note(a)}")
+    else:
+        factor_text = f"Bus factor: {a.bus_factor}  ({_risk(a.bus_factor)} risk)"
+        out.append(s.risk(a.bus_factor, factor_text))
+    if a.bus_factor_authors and not a.single_author:
         names = ", ".join(a.name(e) for e in a.bus_factor_authors)
         out.append(f"  If {names} left, over half the files would have nobody who knows them.")
     out.append("")
@@ -124,10 +142,11 @@ def render_text(a: Analysis, repo_name: str, color: bool = False, now: Optional[
     out += _table(["file", "commits", "lines", "authors", "main author", "last change"], rows, "lrrrll") if rows else ["  none"]
     out.append("")
 
-    out.append(s.bold("Knowledge silos") + s.dim("  active files mostly written by one person"))
-    rows = [[shorten(f.path), str(f.commits), _owner_cell(a, f), ago(f.last_change, now)] for f in a.silos]
-    out += _table(["file", "commits", "owner", "last change"], rows, "lrll") if rows else ["  none found"]
-    out.append("")
+    if not a.single_author:  # with one author every file is a silo; the table would repeat the hotspots
+        out.append(s.bold("Knowledge silos") + s.dim("  active files mostly written by one person"))
+        rows = [[shorten(f.path), str(f.commits), _owner_cell(a, f), ago(f.last_change, now)] for f in a.silos]
+        out += _table(["file", "commits", "owner", "last change"], rows, "lrll") if rows else ["  none found"]
+        out.append("")
 
     out.append(s.bold("Contributors"))
     top = sorted(a.authors.values(), key=lambda x: (-x.commits, -x.churn, x.name))[:10]
@@ -160,14 +179,17 @@ def render_markdown(a: Analysis, repo_name: str, now: Optional[float] = None) ->
         return f"## commitlens · {repo_name}\n\nNo commits in the selected range.\n"
     out = [f"## commitlens · `{repo_name}`", ""]
     out.append(
-        f"{a.total_commits} commits · {len(a.authors)} authors · {len(a.files)} files · "
+        f"{summary(a)} · "
         f"{iso_date(a.first_commit)} → {iso_date(a.last_commit)}"
     )
     if a.skipped_commits:
         out[-1] += f" ({skipped_note(a)})"
     out.append("")
-    out.append(f"**Bus factor: {a.bus_factor}** ({_risk(a.bus_factor)} risk)")
-    if a.bus_factor_authors:
+    if a.single_author:
+        out.append(f"**Bus factor: {a.bus_factor}** (single author). {single_author_note(a)}")
+    else:
+        out.append(f"**Bus factor: {a.bus_factor}** ({_risk(a.bus_factor)} risk)")
+    if a.bus_factor_authors and not a.single_author:
         out.append(f"Key people: {', '.join(a.name(e) for e in a.bus_factor_authors)}")
     out += ["", "### Hotspots", ""]
     out += _md_table(
@@ -175,15 +197,16 @@ def render_markdown(a: Analysis, repo_name: str, now: Optional[float] = None) ->
         [[f"`{f.path}`", str(f.commits), f"+{f.added}/-{f.deleted}", str(len(f.churn_by_author)), _owner_cell(a, f), ago(f.last_change, now)] for f in a.hotspots],
         "lrrrll",
     )
-    out += ["", "### Knowledge silos", ""]
-    if a.silos:
-        out += _md_table(
-            ["File", "Commits", "Owner", "Last change"],
-            [[f"`{f.path}`", str(f.commits), _owner_cell(a, f), ago(f.last_change, now)] for f in a.silos],
-            "lrll",
-        )
-    else:
-        out.append("None found.")
+    if not a.single_author:
+        out += ["", "### Knowledge silos", ""]
+        if a.silos:
+            out += _md_table(
+                ["File", "Commits", "Owner", "Last change"],
+                [[f"`{f.path}`", str(f.commits), _owner_cell(a, f), ago(f.last_change, now)] for f in a.silos],
+                "lrll",
+            )
+        else:
+            out.append("None found.")
     out += ["", "### Contributors", ""]
     top = sorted(a.authors.values(), key=lambda x: (-x.commits, -x.churn, x.name))[:10]
     out += _md_table(
@@ -226,6 +249,7 @@ def render_json(a: Analysis, repo_name: str) -> str:
             # Files nobody would know if the key people left; "knowing" a file
             # means having written at least knowledge_share of it.
             "orphaned_files": a.orphaned_files,
+            "single_author": a.single_author,
             "knowledge_share": a.knowledge_share,
         },
         "hotspots": [_file_json(a, f) for f in a.hotspots],

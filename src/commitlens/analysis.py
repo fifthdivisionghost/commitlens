@@ -145,6 +145,11 @@ class Analysis:
     silo_share: float = 0.8
     orphaned_files: int = 0
 
+    @property
+    def single_author(self) -> bool:
+        """True when every counted commit is by one person, so a bus factor of 1 is a given."""
+        return len(self.authors) == 1
+
     def name(self, email: str) -> str:
         author = self.authors.get(email)
         return author.name if author else email

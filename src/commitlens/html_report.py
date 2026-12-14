@@ -13,7 +13,7 @@ from typing import Optional
 
 from commitlens import __version__
 from commitlens.analysis import Analysis, FileStats
-from commitlens.report import _risk, ago, iso_date, skipped_note
+from commitlens.report import _risk, ago, count, iso_date, single_author_note, skipped_note
 
 PROJECT_URL = "https://github.com/fifthdivisionghost/commitlens"
 
@@ -175,7 +175,8 @@ def _owner(a: Analysis, f: FileStats) -> str:
     email, share = f.owner()
     if not email:
         return "-"
-    return f"{_e(a.name(email))} {_bar(share, share >= a.silo_share)}"
+    hot = share >= a.silo_share and not a.single_author  # a solo repo is 100% one person by definition
+    return f"{_e(a.name(email))} {_bar(share, hot)}"
 
 
 def _lines(added: int, deleted: int) -> str:
@@ -230,10 +231,6 @@ def _contributor_rows(a: Analysis, now: float, limit: int) -> str:
     return "\n".join(rows)
 
 
-def _count(n: int, word: str) -> str:
-    return f"{n:,} {word}" + ("" if n == 1 else "s")
-
-
 def _join_names(names: list[str]) -> str:
     if len(names) <= 2:
         return " and ".join(names)
@@ -260,7 +257,7 @@ def render_html(a: Analysis, repo_name: str, now: Optional[float] = None, limit:
     fields = []
     if a.total_commits:
         fields.append(("Period", f"{iso_date(a.first_commit)} to {iso_date(a.last_commit)}"))
-        history = f"{_count(a.total_commits, 'commit')} by {_count(len(a.authors), 'author')}, {_count(len(a.files), 'file')}"
+        history = f"{count(a.total_commits, 'commit')} by {count(len(a.authors), 'author')}, {count(len(a.files), 'file')}"
         fields.append(("History", history))
     if a.skipped_commits:
         fields.append(("Left out", skipped_note(a).replace("skipped", "Skipped", 1)))
@@ -277,19 +274,22 @@ def render_html(a: Analysis, repo_name: str, now: Optional[float] = None, limit:
     else:
         risk = _risk(a.bus_factor)
         names = [a.name(e) for e in a.bus_factor_authors]
-        if a.orphaned_files:
+        if a.single_author:
+            finding = _e(single_author_note(a))
+        elif a.orphaned_files:
             finding = (
-                f"If {_e(_join_names(names))} left, {a.orphaned_files:,} of {_count(len(a.files), 'file')} would have nobody "
+                f"If {_e(_join_names(names))} left, {a.orphaned_files:,} of {count(len(a.files), 'file')} would have nobody "
                 f"remaining who wrote at least {a.knowledge_share:.0%} of them."
             )
         else:
             finding = "Not enough file history to estimate who knows what."
-        at_risk = " at-risk" if risk != "low" else ""
+        at_risk = " at-risk" if risk != "low" and not a.single_author else ""
+        risk_label = "Single author" if a.single_author else f"{risk.capitalize()} risk"
         verdict = (
             f'<section class="verdict{at_risk}" aria-labelledby="verdict-title">'
             f'<h2 id="verdict-title">Bus factor</h2>'
             f'<p class="figure">{a.bus_factor}</p>'
-            f'<div><p class="risk">{_e(risk.capitalize())} risk</p><p class="finding">{finding}</p></div>'
+            f'<div><p class="risk">{_e(risk_label)}</p><p class="finding">{finding}</p></div>'
             "</section>"
         )
 
@@ -354,11 +354,15 @@ def render_html(a: Analysis, repo_name: str, now: Optional[float] = None, limit:
             "</dl></section>"
         )
 
+        if a.single_author:  # every file would be a silo; the table would repeat the hotspots
+            silos = ""
         main = verdict + hotspots + silos + contributors + method
+        silos_link = "" if a.single_author else '<a href="#silos">Knowledge silos</a>'
         toc = (
             '<nav class="toc" aria-label="Sections">'
-            '<a href="#hotspots">Hotspots</a><a href="#silos">Knowledge silos</a>'
-            '<a href="#contributors">Contributors</a><a href="#method">Method</a></nav>'
+            '<a href="#hotspots">Hotspots</a>'
+            + silos_link
+            + '<a href="#contributors">Contributors</a><a href="#method">Method</a></nav>'
         )
 
     return f"""<!DOCTYPE html>
