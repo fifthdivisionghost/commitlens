@@ -151,6 +151,13 @@ class RepoTest(unittest.TestCase):
         self.assertEqual([f.path for f in result.silos], ["core.py"])
         self.assertEqual(result.bus_factor, 1)
         self.assertEqual(result.bus_factor_authors, ["ada@example.com"])
+        self.assertEqual(result.orphaned_files, 2)
+
+        _, out = self.run_cli("--format", "json")
+        bus = json.loads(out)["bus_factor"]
+        self.assertEqual(bus["value"], 1)
+        self.assertEqual(bus["orphaned_files"], 2)
+        self.assertEqual(bus["knowledge_share"], 0.2)
 
     def test_rename_keeps_history(self):
         commit(self.repo, {"old.py": "a\nb\nc\nd\n"})

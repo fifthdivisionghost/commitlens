@@ -223,6 +223,10 @@ def render_json(a: Analysis, repo_name: str) -> str:
             "value": a.bus_factor,
             "risk": _risk(a.bus_factor) if a.total_commits else None,
             "key_people": [{"name": a.name(e), "email": e} for e in a.bus_factor_authors],
+            # Files nobody would know if the key people left; "knowing" a file
+            # means having written at least knowledge_share of it.
+            "orphaned_files": a.orphaned_files,
+            "knowledge_share": a.knowledge_share,
         },
         "hotspots": [_file_json(a, f) for f in a.hotspots],
         "silos": [_file_json(a, f) for f in a.silos],
