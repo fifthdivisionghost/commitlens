@@ -18,6 +18,23 @@ It's a single command with no dependencies beyond Python 3.10+ and git, and it t
 pipx install git+https://github.com/fifthdivisionghost/commitlens
 ```
 
+To update later, run `pipx upgrade commitlens`.
+
+**No `pipx`?** If the shell says `command not found: pipx`, install it first. [pipx](https://pipx.pypa.io) installs Python command-line tools in their own environments, so they don't clash with anything else. Plain `pip install` often won't work here, because Homebrew's Python and many Linux distributions block system-wide installs.
+
+```bash
+# macOS
+brew install pipx && pipx ensurepath
+
+# Debian / Ubuntu
+sudo apt install pipx && pipx ensurepath
+
+# Windows
+py -m pip install --user pipx && py -m pipx ensurepath
+```
+
+Then open a new terminal so the updated `PATH` applies, and run the install command above.
+
 Or from a clone:
 
 ```bash
