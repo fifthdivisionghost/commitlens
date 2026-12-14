@@ -3,3 +3,6 @@ __pycache__/
 build/
 dist/
 .venv/
+
+# Local commitlens reports
+report.html
