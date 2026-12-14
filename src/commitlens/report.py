@@ -168,7 +168,7 @@ def render_markdown(a: Analysis, repo_name: str, now: Optional[float] = None) ->
     out.append("")
     out.append(f"**Bus factor: {a.bus_factor}** ({_risk(a.bus_factor)} risk)")
     if a.bus_factor_authors:
-        out.append(f"— key people: {', '.join(a.name(e) for e in a.bus_factor_authors)}")
+        out.append(f"Key people: {', '.join(a.name(e) for e in a.bus_factor_authors)}")
     out += ["", "### Hotspots", ""]
     out += _md_table(
         ["File", "Commits", "Lines", "Authors", "Main author", "Last change"],

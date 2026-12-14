@@ -141,6 +141,9 @@ class Analysis:
     last_commit: int
     skipped_commits: int = 0
     skipped_authors: list[str] = field(default_factory=list)
+    knowledge_share: float = 0.2
+    silo_share: float = 0.8
+    orphaned_files: int = 0
 
     def name(self, email: str) -> str:
         author = self.authors.get(email)
@@ -258,6 +261,8 @@ def analyze(
     silos = silos[:limit]
 
     factor, removed = bus_factor(files.values(), knowledge_share)
+    removed_set = set(removed)
+    orphaned = sum(1 for people in _knowers(files.values(), knowledge_share) if people <= removed_set)
 
     timestamps = [c.timestamp for c in kept]
     return Analysis(
@@ -268,11 +273,28 @@ def analyze(
         silos=silos,
         bus_factor=factor,
         bus_factor_authors=removed,
+        knowledge_share=knowledge_share,
+        silo_share=silo_share,
+        orphaned_files=orphaned if removed else 0,
         skipped_commits=skipped,
         skipped_authors=sorted(skipped_names.values(), key=str.lower),
         first_commit=min(timestamps, default=0),
         last_commit=max(timestamps, default=0),
     )
+
+
+def _knowers(files: Iterable[FileStats], knowledge_share: float) -> list[set[str]]:
+    """For each file with history, the authors who wrote at least ``knowledge_share`` of it (always incl. the owner)."""
+    result = []
+    for stats in files:
+        shares = stats.shares()
+        if not shares:
+            continue
+        owner, _ = stats.owner()
+        people = {email for email, share in shares.items() if share >= knowledge_share}
+        people.add(owner)
+        result.append(people)
+    return result
 
 
 def bus_factor(files: Iterable[FileStats], knowledge_share: float = 0.2) -> tuple[int, list[str]]:
@@ -282,15 +304,7 @@ def bus_factor(files: Iterable[FileStats], knowledge_share: float = 0.2) -> tupl
     truck factors", 2016): keep removing the author who knows the most files
     still covered until more than 50% of files are orphaned.
     """
-    knowers: list[set[str]] = []
-    for stats in files:
-        shares = stats.shares()
-        if not shares:
-            continue
-        owner, _ = stats.owner()
-        people = {email for email, share in shares.items() if share >= knowledge_share}
-        people.add(owner)
-        knowers.append(people)
+    knowers = _knowers(files, knowledge_share)
 
     if not knowers:
         return 0, []

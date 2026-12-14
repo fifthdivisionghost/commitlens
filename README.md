@@ -32,6 +32,7 @@ commitlens ~/code/project          # another repo
 commitlens --since "6 months ago"  # recent activity only
 commitlens --path src/ --path lib/ # part of the repo
 commitlens --exclude-author "ci-*"  # skip more automation accounts
+commitlens -o report.html          # standalone HTML report to share or print
 commitlens --format markdown       # paste into a PR, wiki or issue
 commitlens --format json | jq .    # feed into other tools
 commitlens --fail-under 2          # exit 1 if bus factor < 2 (CI gate)
@@ -49,9 +50,14 @@ commitlens --fail-under 2          # exit 1 if bus factor < 2 (CI gate)
 | `-n`, `--limit` | `10` | Rows per table |
 | `--silo-share` | `0.8` | Owner share that makes a file a silo |
 | `--silo-min-commits` | `3` | Ignore silos with fewer commits than this |
-| `-f`, `--format` | `text` | `text`, `markdown` or `json` |
+| `-f`, `--format` | `text` | `text`, `markdown`, `json` or `html` |
+| `-o`, `--output FILE` | | Write to a file instead of the terminal. The format follows the extension (`.html`, `.md`, `.json`) unless `--format` is given |
 | `--fail-under N` | | Exit 1 when the bus factor is below `N` |
 | `--color` | `auto` | `auto`, `always` or `never` (respects `NO_COLOR`) |
+
+## HTML report
+
+`commitlens -o report.html` writes a single self-contained page: the bus factor and who it depends on, then hotspots, knowledge silos, contributors, and a short note on how the numbers are made. It has no scripts, web fonts or external requests, so it opens offline and is safe to attach to an issue or email. It follows your system's light or dark setting, reflows on phones, and prints cleanly.
 
 ## How it works
 

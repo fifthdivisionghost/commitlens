@@ -212,6 +212,39 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("no commits in the selected range (skipped 1 commit by renovate[bot])", out)
 
+    def test_html_report(self):
+        ada = dict(author="Ada & Co", email="ada@example.com")
+        for i in range(3):
+            commit(self.repo, {"src/<b>core</b>.py": "x\n" * (i + 1)}, when=1_700_000_000 + i, **ada)
+        out_file = Path(self.repo, "report.html")
+        code, out = self.run_cli("-o", str(out_file))  # format comes from the extension
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "")
+        html = out_file.read_text()
+        self.assertTrue(html.startswith("<!DOCTYPE html>"))
+        self.assertIn('<html lang="en">', html)
+        self.assertIn("Ada &amp; Co", html)
+        self.assertIn("3 commits by 1 author, 1 file<", html)
+        self.assertIn("src/<wbr>&lt;b&gt;core&lt;/<wbr>b&gt;.py", html)
+        self.assertNotIn("<script", html)
+        self.assertNotIn("\u2014", html)  # no em dashes
+        self.assertIn('class="figure">1<', html)
+        self.assertIn("1 of 1 file would have nobody", html)
+        for anchor in ("hotspots", "silos", "contributors", "method"):
+            self.assertIn(f'href="#{anchor}"', html)
+            self.assertIn(f'id="{anchor}"', html)
+
+    def test_html_empty_repo(self):
+        code, out = self.run_cli("--format", "html")
+        self.assertEqual(code, 0)
+        self.assertIn("No commits to report", out)
+        self.assertNotIn('href="#hotspots"', out)
+
+    def test_output_write_error(self):
+        commit(self.repo, {"a.py": "1\n"})
+        code, _ = self.run_cli("-o", str(Path(self.repo, "missing-dir", "r.html")))
+        self.assertEqual(code, 2)
+
     def test_fail_under_and_formats(self):
         commit(self.repo, {"a.py": "1\n"})
         code, out = self.run_cli("--fail-under", "2")
