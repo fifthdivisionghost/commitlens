@@ -7,7 +7,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from commitlens.analysis import analyze, is_excluded
+from commitlens.analysis import analyze, is_bot, is_excluded, matches_author
 from commitlens.cli import main
 from commitlens.gitlog import FIELD_SEP, RECORD_SEP, parse_log, read_log, split_rename
 
@@ -50,6 +50,40 @@ class ExcludeTest(unittest.TestCase):
         self.assertTrue(is_excluded("static/app.min.js", ["*.min.js"]))
         self.assertTrue(is_excluded("src/vendor/lib.js", ["vendor/*"]))
         self.assertFalse(is_excluded("src/vendors.py", ["vendor/*"]))
+
+
+
+class BotDetectionTest(unittest.TestCase):
+    def test_bots(self):
+        for name, email in [
+            ("dependabot[bot]", "49699333+dependabot[bot]@users.noreply.github.com"),
+            ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com"),
+            ("renovate", "bot@renovateapp.com"),
+            ("BrewTestBot", "1589480+BrewTestBot@users.noreply.github.com"),
+            ("Release Bot", "release@example.com"),
+            ("ci_bot", "ci@example.com"),
+            ("Deploy", "deploy-bot@example.com"),
+            ("Weblate", "noreply@weblate.org"),
+        ]:
+            with self.subTest(name=name):
+                self.assertTrue(is_bot(name, email))
+
+    def test_humans(self):
+        for name, email in [
+            ("Ada Lovelace", "ada@example.com"),
+            ("Sam Talbot", "talbot@example.com"),
+            ("Abbott", "abbott@example.com"),
+            ("Bota Nurlan", "bota@example.com"),
+            ("Robotics Team Lead", "lead@robot.io"),
+            ("Jo", "12345+jo@users.noreply.github.com"),
+        ]:
+            with self.subTest(name=name):
+                self.assertFalse(is_bot(name, email))
+
+    def test_matches_author(self):
+        self.assertTrue(matches_author("Ada", "ada@corp.com", ["*@corp.com"]))
+        self.assertTrue(matches_author("Release Robot", "r@x.io", ["release*"]))
+        self.assertFalse(matches_author("Ada", "ada@corp.com", ["bob*"]))
 
 
 def git(repo, *args, author="Ada", email="ada@example.com", when=1_700_000_000):
@@ -141,6 +175,42 @@ class RepoTest(unittest.TestCase):
         self.assertEqual([h["path"] for h in json.loads(out)["hotspots"]], ["keep.py"])
         _, out = self.run_cli("--format", "json", "--include-deleted")
         self.assertEqual(sorted(h["path"] for h in json.loads(out)["hotspots"]), ["gone.py", "keep.py"])
+
+    def test_bots_skipped_by_default(self):
+        human = dict(author="Ada", email="ada@example.com")
+        bot = dict(author="dependabot[bot]", email="49699333+dependabot[bot]@users.noreply.github.com")
+        commit(self.repo, {"app.py": "1\n", "requirements.txt": "a==1\n"}, **human)
+        for i in range(3):
+            commit(self.repo, {"requirements.txt": f"a=={i + 2}\n"}, when=1_700_000_100 + i, **bot)
+
+        code, out = self.run_cli("--format", "json")
+        data = json.loads(out)
+        self.assertEqual(data["commits"], 1)
+        self.assertEqual(data["skipped"], {"commits": 3, "authors": ["dependabot[bot]"]})
+        self.assertEqual([c["name"] for c in data["contributors"]], ["Ada"])
+        self.assertEqual(next(h for h in data["hotspots"] if h["path"] == "requirements.txt")["commits"], 1)
+
+        _, out = self.run_cli()
+        self.assertIn("skipped 3 commits by dependabot[bot]", out)
+
+        _, out = self.run_cli("--format", "json", "--include-bots")
+        data = json.loads(out)
+        self.assertEqual(data["commits"], 4)
+        self.assertEqual(data["skipped"]["commits"], 0)
+
+    def test_exclude_author(self):
+        commit(self.repo, {"a.py": "1\n"}, author="Ada", email="ada@example.com")
+        commit(self.repo, {"b.py": "1\n"}, author="Bob", email="bob@contractor.io", when=1_700_000_010)
+        _, out = self.run_cli("--format", "json", "--exclude-author", "*@contractor.io")
+        data = json.loads(out)
+        self.assertEqual([c["name"] for c in data["contributors"]], ["Ada"])
+        self.assertEqual(data["skipped"]["authors"], ["Bob"])
+
+    def test_only_bots_in_range(self):
+        commit(self.repo, {"a.py": "1\n"}, author="renovate[bot]", email="bot@renovateapp.com")
+        code, out = self.run_cli()
+        self.assertEqual(code, 0)
+        self.assertIn("no commits in the selected range (skipped 1 commit by renovate[bot])", out)
 
     def test_fail_under_and_formats(self):
         commit(self.repo, {"a.py": "1\n"})

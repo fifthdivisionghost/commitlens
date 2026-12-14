@@ -32,6 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--path", action="append", default=[], metavar="PATHSPEC", help="limit to a path (repeatable)")
     p.add_argument("--exclude", action="append", default=[], metavar="GLOB", help="ignore matching files (repeatable)")
     p.add_argument("--no-default-excludes", action="store_true", help="also count lockfiles, minified and vendored files")
+    p.add_argument("--include-bots", action="store_true", help="count commits by bots such as dependabot[bot] (skipped by default)")
+    p.add_argument("--exclude-author", action="append", default=[], metavar="GLOB", help="ignore commits by authors whose name or email matches (repeatable)")
     p.add_argument("--include-deleted", action="store_true", help="also report files that no longer exist at HEAD")
     p.add_argument("-n", "--limit", type=int, default=10, help="rows per table (default: 10)")
     p.add_argument("--silo-share", type=_share, default=0.8, help="owner share that makes a file a silo (default: 0.8)")
@@ -74,6 +76,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         limit=max(1, args.limit),
         silo_share=args.silo_share,
         silo_min_commits=args.silo_min_commits,
+        skip_bots=not args.include_bots,
+        exclude_authors=args.exclude_author,
     )
 
     name = repo.name

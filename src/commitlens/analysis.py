@@ -2,12 +2,62 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from typing import Iterable, Optional
 
 from commitlens.gitlog import Commit
+
+# Automation accounts that commit without carrying any human knowledge.
+KNOWN_BOTS = frozenset(
+    {
+        "dependabot",
+        "dependabot-preview",
+        "renovate",
+        "renovate-bot",
+        "github-actions",
+        "mergify",
+        "greenkeeper",
+        "snyk-bot",
+        "pre-commit-ci",
+        "allcontributors",
+        "imgbot",
+        "pyup-bot",
+        "semantic-release-bot",
+        "codecov-io",
+        "weblate",
+    }
+)
+# Matches "release-bot", "ci_bot", "bot-account"; case-insensitive.
+_SEPARATED_BOT = re.compile(r"(?:^|[\s._-])bot$|^bot[\s._-]", re.IGNORECASE)
+# Matches CamelCase names like "BrewTestBot", but not "Talbot".
+_CAMEL_BOT = re.compile(r"[a-z]Bot$")
+
+
+def is_bot(name: str, email: str) -> bool:
+    """Best-effort guess at whether a commit author is an automated account."""
+    local = email.split("@", 1)[0]
+    # GitHub noreply addresses look like "49699333+dependabot[bot]@users.noreply.github.com".
+    local = local.split("+", 1)[-1]
+    for candidate in (name.strip(), local):
+        lowered = candidate.lower()
+        if lowered in KNOWN_BOTS or lowered.removesuffix("[bot]") in KNOWN_BOTS:
+            return True
+        if "[bot]" in lowered:
+            return True
+        if _CAMEL_BOT.search(candidate):
+            return True
+        if _SEPARATED_BOT.search(candidate):
+            return True
+    return False
+
+
+def matches_author(name: str, email: str, patterns: Iterable[str]) -> bool:
+    """Case-insensitive glob match against an author's name or email."""
+    name, email = name.lower(), email.lower()
+    return any(fnmatch(name, p.lower()) or fnmatch(email, p.lower()) for p in patterns)
 
 # Generated or vendored files that drown out real signal.
 DEFAULT_EXCLUDES = (
@@ -89,6 +139,8 @@ class Analysis:
     bus_factor_authors: list[str]
     first_commit: int
     last_commit: int
+    skipped_commits: int = 0
+    skipped_authors: list[str] = field(default_factory=list)
 
     def name(self, email: str) -> str:
         author = self.authors.get(email)
@@ -115,14 +167,22 @@ def analyze(
     silo_share: float = 0.8,
     silo_min_commits: int = 3,
     knowledge_share: float = 0.2,
+    skip_bots: bool = True,
+    exclude_authors: Iterable[str] = (),
 ) -> Analysis:
     """Aggregate commits (newest first, as git log prints them).
 
     ``current_files``: if given, only files that still exist are reported.
     ``knowledge_share``: an author "knows" a file once they wrote at least this
     share of it; used for the bus factor.
+    ``skip_bots`` / ``exclude_authors``: drop commits by automated accounts or
+    by authors whose name or email matches one of the globs.
     """
     excludes = tuple(excludes)
+    exclude_authors = tuple(exclude_authors)
+    kept: list[Commit] = []
+    skipped = 0
+    skipped_names: dict[str, str] = {}
     files: dict[str, FileStats] = {}
     authors: dict[str, AuthorStats] = {}
     aliases: dict[str, str] = {}  # old path -> newest path, built from renames
@@ -135,6 +195,18 @@ def analyze(
         return path
 
     for commit in commits:
+        if (skip_bots and is_bot(commit.author, commit.email)) or (
+            exclude_authors and matches_author(commit.author, commit.email, exclude_authors)
+        ):
+            skipped += 1
+            skipped_names.setdefault(commit.email, commit.author)
+            # Still follow renames made by skipped commits, so history stays joined up.
+            for change in commit.changes:
+                if change.old_path and change.old_path != change.path:
+                    aliases[change.old_path] = canonical(change.path)
+            continue
+        kept.append(commit)
+
         author = authors.get(commit.email)
         if author is None:
             # Newest commit comes first, so this is the author's current name.
@@ -187,15 +259,17 @@ def analyze(
 
     factor, removed = bus_factor(files.values(), knowledge_share)
 
-    timestamps = [c.timestamp for c in commits]
+    timestamps = [c.timestamp for c in kept]
     return Analysis(
-        total_commits=len(commits),
+        total_commits=len(kept),
         files=files,
         authors=authors,
         hotspots=hotspots,
         silos=silos,
         bus_factor=factor,
         bus_factor_authors=removed,
+        skipped_commits=skipped,
+        skipped_authors=sorted(skipped_names.values(), key=str.lower),
         first_commit=min(timestamps, default=0),
         last_commit=max(timestamps, default=0),
     )

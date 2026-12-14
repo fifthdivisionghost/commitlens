@@ -37,6 +37,16 @@ def _owner_cell(a: Analysis, f: FileStats) -> str:
     return f"{a.name(email)} ({share:.0%})" if email else "-"
 
 
+def skipped_note(a: Analysis, max_names: int = 3) -> str:
+    if not a.skipped_commits:
+        return ""
+    names = a.skipped_authors[:max_names]
+    more = len(a.skipped_authors) - len(names)
+    who = ", ".join(names) + (f" and {more} more" if more else "")
+    plural = "s" if a.skipped_commits != 1 else ""
+    return f"skipped {a.skipped_commits} commit{plural} by {who}"
+
+
 def _risk(factor: int) -> str:
     if factor <= 1:
         return "high"
@@ -87,13 +97,16 @@ def render_text(a: Analysis, repo_name: str, color: bool = False, now: Optional[
     out: list[str] = []
 
     if not a.total_commits:
-        return f"commitlens: {repo_name} has no commits in the selected range.\n"
+        note = f" ({skipped_note(a)})" if a.skipped_commits else ""
+        return f"commitlens: {repo_name} has no commits in the selected range{note}.\n"
 
     span = f"{iso_date(a.first_commit)} → {iso_date(a.last_commit)}"
     out.append(s.bold(f"commitlens · {repo_name}"))
     out.append(
         s.dim(f"{a.total_commits} commits · {len(a.authors)} authors · {len(a.files)} files · {span}")
     )
+    if a.skipped_commits:
+        out.append(s.dim(skipped_note(a)))
     out.append("")
 
     factor_text = f"Bus factor: {a.bus_factor}  ({_risk(a.bus_factor)} risk)"
@@ -150,6 +163,8 @@ def render_markdown(a: Analysis, repo_name: str, now: Optional[float] = None) ->
         f"{a.total_commits} commits · {len(a.authors)} authors · {len(a.files)} files · "
         f"{iso_date(a.first_commit)} → {iso_date(a.last_commit)}"
     )
+    if a.skipped_commits:
+        out[-1] += f" ({skipped_note(a)})"
     out.append("")
     out.append(f"**Bus factor: {a.bus_factor}** ({_risk(a.bus_factor)} risk)")
     if a.bus_factor_authors:
@@ -203,6 +218,7 @@ def render_json(a: Analysis, repo_name: str) -> str:
         "first_commit": a.first_commit,
         "last_commit": a.last_commit,
         "files": len(a.files),
+        "skipped": {"commits": a.skipped_commits, "authors": a.skipped_authors},
         "bus_factor": {
             "value": a.bus_factor,
             "risk": _risk(a.bus_factor) if a.total_commits else None,
